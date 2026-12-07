@@ -1,3 +1,4 @@
+from werkzeug.security import generate_password_hash, check_password_hash
 from flask import Flask, request
 from flask_cors import CORS
 import sqlite3
@@ -33,7 +34,10 @@ def register():
             INSERT INTO users (username, password)
             VALUES (?, ?)
         """
-        cursor.execute(sql, (username, password))
+        hashed = generate_password_hash(
+            password, method='pbkdf2:sha256', salt_length=16
+        )
+        cursor.execute(sql, (username, hashed))
         conn.commit()
         return {'message': f"User: {cursor.lastrowid} created successfully!", 'success': True}
     except sqlite3.IntegrityError:
@@ -50,17 +54,15 @@ def login():
     conn = db_connection()
     try:
         cursor = conn.cursor()
-        sql = """
-            SELECT id FROM users WHERE username = ? AND password = ?
-            LIMIT 1;
-        """
-        cursor.execute(sql, (username, password))
-
-        user = cursor.fetchone()
-        if user:
-            return {'message': f"User: {user[0]} logged in successfully!", 'success': True}
+        cursor.execute(
+            "SELECT id, password FROM users WHERE username = ?", (username,)
+        )
+        row = cursor.fetchone()
+        
+        if row and check_password_hash(row[1], password):
+            return {'message': f"User: {row[0]} logged in successfully!", 'success': True}
         else:
-            return {'message': f"Invalid username or password.", 'success': False}
+            return {'message': "Invalid username or password.", 'success': False}
     except sqlite3.Error as e:
         return {'error': str(e), 'success': False}
     finally:
